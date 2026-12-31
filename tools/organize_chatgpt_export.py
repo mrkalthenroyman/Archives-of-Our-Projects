@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Safely organize the 2026-12-31 ChatGPT Library ZIP into this repository.
+"""Safely organize one or more ChatGPT Library ZIP parts into this repository.
 
-Preserves the bytes of every accepted file, records SHA-256 hashes, rejects unsafe
-ZIP paths and symlinks, and never overwrites an existing destination.
+Preserves file bytes, records SHA-256 hashes, rejects unsafe ZIP paths and symlinks,
+and never overwrites an existing destination.
 """
 from __future__ import annotations
 
@@ -116,8 +116,7 @@ def unique_destination(repo: Path, relative: Path) -> Path:
     stem = candidate.name[:-len(suffix)] if suffix else candidate.name
     number = 2
     while True:
-        name = f"{stem}__duplicate_{number}{suffix}"
-        alternate = candidate.with_name(name)
+        alternate = candidate.with_name(f"{stem}__duplicate_{number}{suffix}")
         if not alternate.exists():
             return alternate
         number += 1
@@ -125,15 +124,22 @@ def unique_destination(repo: Path, relative: Path) -> Path:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--archive", required=True, type=Path, help="Downloaded ChatGPT Library ZIP")
+    parser.add_argument(
+        "--archive",
+        required=True,
+        nargs="+",
+        type=Path,
+        help="One full ZIP or all ZIP parts, in any order",
+    )
     parser.add_argument("--repo", default=Path("."), type=Path, help="Local Git repository directory")
     args = parser.parse_args()
 
-    archive = args.archive.expanduser().resolve()
+    archives = [path.expanduser().resolve() for path in args.archive]
     repo = args.repo.expanduser().resolve()
 
-    if not archive.is_file():
-        parser.error(f"Archive not found: {archive}")
+    for archive in archives:
+        if not archive.is_file():
+            parser.error(f"Archive not found: {archive}")
     if not repo.is_dir() or not (repo / ".git").exists():
         parser.error(f"Repository directory is not a Git checkout: {repo}")
 
@@ -145,71 +151,74 @@ def main() -> int:
     duplicate_count = 0
     total_bytes = 0
 
-    with zipfile.ZipFile(archive, "r") as package:
-        members = sorted(
-            (item for item in package.infolist() if not item.is_dir()),
-            key=lambda item: item.filename.casefold(),
-        )
+    for archive in archives:
+        with zipfile.ZipFile(archive, "r") as package:
+            members = sorted(
+                (item for item in package.infolist() if not item.is_dir()),
+                key=lambda item: item.filename.casefold(),
+            )
 
-        for info in members:
-            try:
-                parts = safe_parts(info.filename)
-            except ValueError as error:
-                skipped.append({"archive_path": info.filename, "reason": str(error)})
-                continue
+            for info in members:
+                try:
+                    parts = safe_parts(info.filename)
+                except ValueError as error:
+                    skipped.append({"archive": archive.name, "archive_path": info.filename, "reason": str(error)})
+                    continue
 
-            unix_mode = (info.external_attr >> 16) & 0xFFFF
-            if stat.S_ISLNK(unix_mode):
-                skipped.append({
+                unix_mode = (info.external_attr >> 16) & 0xFFFF
+                if stat.S_ISLNK(unix_mode):
+                    skipped.append({
+                        "archive": archive.name,
+                        "archive_path": info.filename,
+                        "reason": "symbolic-link entry is not imported",
+                    })
+                    continue
+
+                if info.file_size > MAX_REGULAR_GIT_FILE:
+                    raise RuntimeError(
+                        f"{info.filename} is {info.file_size} bytes (>100 MiB). "
+                        "Configure Git LFS or move it to a release asset before importing."
+                    )
+
+                relative = destination_for(parts)
+                destination = unique_destination(repo, relative)
+                if destination != repo / relative:
+                    duplicate_count += 1
+
+                destination.parent.mkdir(parents=True, exist_ok=True)
+                digest = hashlib.sha256()
+                written = 0
+
+                # Reading to EOF makes ZipExtFile validate the member CRC.
+                with package.open(info, "r") as source, destination.open("xb") as target:
+                    while True:
+                        chunk = source.read(1024 * 1024)
+                        if not chunk:
+                            break
+                        target.write(chunk)
+                        digest.update(chunk)
+                        written += len(chunk)
+
+                if written != info.file_size:
+                    raise RuntimeError(
+                        f"Size mismatch for {info.filename}: expected {info.file_size}, wrote {written}"
+                    )
+
+                records.append({
+                    "archive": archive.name,
                     "archive_path": info.filename,
-                    "reason": "symbolic-link entry is not imported",
+                    "repository_path": destination.relative_to(repo).as_posix(),
+                    "size_bytes": written,
+                    "extension": destination.suffix.lower(),
+                    "sha256": digest.hexdigest(),
                 })
-                continue
-
-            if info.file_size > MAX_REGULAR_GIT_FILE:
-                raise RuntimeError(
-                    f"{info.filename} is {info.file_size} bytes (>100 MiB). "
-                    "Configure Git LFS or move it to a release asset before importing."
-                )
-
-            relative = destination_for(parts)
-            destination = unique_destination(repo, relative)
-            if destination != repo / relative:
-                duplicate_count += 1
-
-            destination.parent.mkdir(parents=True, exist_ok=True)
-            digest = hashlib.sha256()
-            written = 0
-
-            # ZipExtFile validates CRC when the member is read to EOF.
-            with package.open(info, "r") as source, destination.open("xb") as target:
-                while True:
-                    chunk = source.read(1024 * 1024)
-                    if not chunk:
-                        break
-                    target.write(chunk)
-                    digest.update(chunk)
-                    written += len(chunk)
-
-            if written != info.file_size:
-                raise RuntimeError(
-                    f"Size mismatch for {info.filename}: expected {info.file_size}, wrote {written}"
-                )
-
-            records.append({
-                "archive_path": info.filename,
-                "repository_path": destination.relative_to(repo).as_posix(),
-                "size_bytes": written,
-                "extension": destination.suffix.lower(),
-                "sha256": digest.hexdigest(),
-            })
-            total_bytes += written
+                total_bytes += written
 
     catalog_path = metadata_dir / "FILE_CATALOG.csv"
     with catalog_path.open("w", newline="", encoding="utf-8") as stream:
         writer = csv.DictWriter(
             stream,
-            fieldnames=["archive_path", "repository_path", "size_bytes", "extension", "sha256"],
+            fieldnames=["archive", "archive_path", "repository_path", "size_bytes", "extension", "sha256"],
         )
         writer.writeheader()
         writer.writerows(records)
@@ -220,7 +229,8 @@ def main() -> int:
             stream.write(f'{item["sha256"]}  {item["repository_path"]}\n')
 
     report = {
-        "archive": archive.name,
+        "archives": [archive.name for archive in archives],
+        "archive_count": len(archives),
         "files_imported": len(records),
         "total_payload_bytes": total_bytes,
         "total_payload_mib": round(total_bytes / (1024 * 1024), 2),
