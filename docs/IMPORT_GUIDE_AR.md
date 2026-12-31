@@ -1,69 +1,70 @@
 # دليل استيراد الأرشيف إلى GitHub
 
-هذا المستودع جاهز الآن من ناحية الهيكل والفهرس وأداة التنظيم. بقي نقل الملفات الفعلية من ملف ZIP الذي حمّلته إلى نسخة محلية من المستودع؛ أداة GitHub المتاحة هنا لا توفر قناة لرفع 1,096 ملفاً ثنائياً دفعة واحدة من مكتبة ChatGPT، لذلك جهزت سكربتاً ينفذ النقل محلياً مع الحفاظ على الملفات والتحقق من بصماتها.
+هذا المستودع يحتوي على بنية الأرشيف وفهرس المكتبة وأداة تنظيمها. ملفات المكتبة الأصلية متاحة في ZIP كامل واحد، أو في سبعة أجزاء أصغر لتسهيل التنزيل.
 
 ## 1. المتطلبات
 
 - Git for Windows أو Git داخل MSYS2.
 - Python 3.10 أو أحدث.
-- ملف التصدير: `ChatGPT_Library_Export_2026-12-31.zip`.
+- إما ملف ZIP الكامل أو الأجزاء السبعة كلها.
 
 ## 2. استنساخ المستودع
 
 افتح Git Bash أو MSYS2 UCRT64 ونفّذ:
 
-```bash
+\`\`\`bash
 git clone https://github.com/mrkalthenroyman/Archives-of-Our-Projects.git
 cd Archives-of-Our-Projects
 git switch -c import/chatgpt-library-2026-12-31
-```
+\`\`\`
 
-## 3. تنظيم محتويات ZIP
+## 3. تنظيم الملفات
 
-شغّل السكربت الموجود في المستودع، مع تعديل مسار ZIP إذا كان في مكان آخر:
+### الخيار أ: استخدام ZIP الكامل
 
-```bash
-python tools/organize_chatgpt_export.py \
-  --archive "/c/Users/<YOUR_WINDOWS_USER>/Downloads/ChatGPT_Library_Export_2026-12-31.zip" \
-  --repo .
-```
-
-يمكن في PowerShell استخدام مسار Windows المعتاد، مثلاً:
-
-```powershell
+\`\`\`powershell
 python .\tools\organize_chatgpt_export.py --archive "$HOME\Downloads\ChatGPT_Library_Export_2026-12-31.zip" --repo .
-```
+\`\`\`
 
-السكربت لا يرفع ملف ZIP الخارجي نفسه. بل يقرأه بأمان، ويوزع ملفاته داخل مجلدات المشروع، ويحتفظ بالأرشيفات الداخلية كما هي.
+### الخيار ب: استخدام الأجزاء السبعة
+
+نزّل الأجزاء السبعة وضعها في مجلد التنزيلات نفسه، ثم نفّذ هذا الأمر في PowerShell (سطر واحد):
+
+\`\`\`powershell
+python .\tools\organize_chatgpt_export.py --archive "$HOME\Downloads\ChatGPT_Library_Export_2026-12-31_part01-of-07.zip" "$HOME\Downloads\ChatGPT_Library_Export_2026-12-31_part02-of-07.zip" "$HOME\Downloads\ChatGPT_Library_Export_2026-12-31_part03-of-07.zip" "$HOME\Downloads\ChatGPT_Library_Export_2026-12-31_part04-of-07.zip" "$HOME\Downloads\ChatGPT_Library_Export_2026-12-31_part05-of-07.zip" "$HOME\Downloads\ChatGPT_Library_Export_2026-12-31_part06-of-07.zip" "$HOME\Downloads\ChatGPT_Library_Export_2026-12-31_part07-of-07.zip" --repo .
+\`\`\`
+
+الأجزاء ملفات ZIP مستقلة، وليست أجزاءً ثنائية يجب دمجها يدوياً. مرّرها كلها إلى السكربت في عملية واحدة كي يُنشئ فهرساً وبصمات مجمّعة لجميع الملفات.
 
 ## 4. مراجعة ما تم قبل الرفع
 
-```bash
+\`\`\`powershell
 git status --short
-```
+\`\`\`
 
 راجع خصوصاً:
 
-- `90-Needs-Classification/`: ملفات لم يكن اسمها كافياً لتحديد المشروع دون تخمين.
-- `00-Metadata/FILE_CATALOG.csv`: خريطة كل ملف إلى مساره الجديد.
-- `00-Metadata/MANIFEST_SHA256.txt`: بصمات SHA-256 الجديدة.
-- `00-Metadata/ARCHIVE_IMPORT_REPORT.json`: ملخص الاستيراد وأعداد الملفات.
+- \`90-Needs-Classification/\`: الملفات التي لا يكفي اسمها لتحديد المشروع بثقة.
+- \`00-Metadata/FILE_CATALOG.csv\`: مسار كل ملف في ZIP ومكانه المقترح داخل المستودع.
+- \`00-Metadata/MANIFEST_SHA256.txt\`: بصمات SHA-256 للملفات المستوردة.
+- \`00-Metadata/ARCHIVE_IMPORT_REPORT.json\`: عدد الملفات والحجم ونتيجة الاستيراد.
 
-لا تحذف مجلد المراجعة ولا تغيّر أسماء النسخ المختلفة قبل مراجعتها.
+لا تحذف ملفات النسخ القديمة ولا تدمجها لمجرد تشابه الأسماء.
 
 ## 5. إنشاء commit ورفع فرع الاستيراد
 
-```bash
+\`\`\`bash
 git add 00-Metadata 01-Corp_Engine 02-miniaudio 03-Carnivores 04-Other-Projects 90-Needs-Classification
 git commit -m "archive: import organized project library"
 git push -u origin import/chatgpt-library-2026-12-31
-```
+\`\`\`
 
-بعد نجاح الرفع، افتح Pull Request من فرع `import/chatgpt-library-2026-12-31` إلى `main`. الأفضل أن نراجع الفهرس ومجلد `90-Needs-Classification` قبل الدمج.
+بعد نجاح الرفع، افتح Pull Request من فرع \`import/chatgpt-library-2026-12-31\` إلى \`main\`، وراجع الفهرس وقائمة التصنيف قبل الدمج.
 
 ## ملاحظات مهمة
 
-- الاستيراد يحافظ على الملفات ذات الأسماء المتشابهة والنسخ القديمة؛ لا يجري حذفاً تلقائياً أو دمجاً بناءً على الاسم.
-- الملفات الثنائية الكبيرة تبقى كما هي. أكبر ملف في فهرس المصدر يقارب 26 MB، ولذلك لا يتجاوز حد GitHub البالغ 100 MiB للملف الواحد، لكن الرفع عبر Git محلياً مطلوب بدلاً من واجهة المتصفح.
-- لا ترفع ZIP الخارجي بعد استخراج المحتويات؛ ذلك سيكرر المساحة بلا فائدة.
-- لا تنفذ `git push --force`.
+- السكربت يقرأ كل ZIP حتى نهاية كل ملف، وبالتالي يتحقق من CRC أثناء الاستيراد.
+- يحافظ على بيانات الملفات ويحسب SHA-256 جديداً لكل ملف في مساره النهائي.
+- لا يستبدل ملفاً موجوداً؛ إذا وجد تعارض اسم يضيف لاحقة \`__duplicate_N\`.
+- لا ترفع ملف ZIP الخارجي إلى Git؛ ارفع محتوياته المنظمة فقط.
+- لا تنفذ \`git push --force\`.
