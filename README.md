@@ -12,7 +12,7 @@ The repository is being prepared for the first full-library import.
 - The import preserves original file bytes, versioned copies, and source checksums. It does not silently discard duplicates.
 - Files whose project cannot be identified safely are placed in `90-Needs-Classification/` for later review.
 
-**Important:** this branch currently contains the archive layout, inventory, and import tool. The 1,096 source files have not yet been committed to this repository. Follow [the Arabic import guide](docs/IMPORT_GUIDE_AR.md) to add the payload from the downloaded ZIP using Git on Windows.
+**Important:** the repository currently contains the archive layout, inventory, and import tool. The 1,096 source files have not yet been committed to this repository. Follow [the Arabic import guide](docs/IMPORT_GUIDE_AR.md) to add the payload from the downloaded ZIP using Git on Windows.
 
 ## Top-level structure
 
