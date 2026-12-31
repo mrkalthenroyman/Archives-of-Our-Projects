@@ -31,7 +31,7 @@ def sha256_file(path: Path) -> str:
 
 
 def safe_parts(member_name: str) -> list[str]:
-    normalized = member_name.replace("\\\\", "/")
+    normalized = member_name.replace("\\", "/")
     candidate = PurePosixPath(normalized)
     if candidate.is_absolute() or any(part in {"", ".", ".."} for part in candidate.parts):
         raise ValueError(f"Unsafe ZIP path: {member_name!r}")
@@ -61,7 +61,7 @@ def classify_root_file(filename: str) -> str:
         return "01-Corp_Engine"
 
     if (
-        re.search(r"(^|[_-])area\\d*", name)
+        re.search(r"(^|[_-])area\d*", name)
         or "basmachee" in name
         or "terrain" in name
         or "bridge" in name
@@ -226,9 +226,9 @@ def main() -> int:
         writer.writerows(records)
 
     manifest_path = metadata_dir / "MANIFEST_SHA256.txt"
-    with manifest_path.open("w", encoding="utf-8", newline="\\n") as stream:
+    with manifest_path.open("w", encoding="utf-8", newline="\n") as stream:
         for record in sorted(records, key=lambda item: str(item["repository_path"]).casefold()):
-            stream.write(f'{record["sha256"]}  {record["repository_path"]}\\n')
+            stream.write(f'{record["sha256"]}  {record["repository_path"]}\n')
 
     report = {
         "archive": archive.name,
@@ -241,7 +241,7 @@ def main() -> int:
         "sha256_manifest": "00-Metadata/MANIFEST_SHA256.txt",
         "file_catalog": "00-Metadata/FILE_CATALOG.csv",
     }
-    (metadata_dir / "ARCHIVE_IMPORT_REPORT.json").write_text(
+        json.dumps(report, ensure_ascii=False, indent=2) + "\n",
         json.dumps(report, ensure_ascii=False, indent=2) + "\\n",
         encoding="utf-8",
     )
