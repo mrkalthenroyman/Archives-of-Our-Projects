@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Safely organize the 2026-12-31 ChatGPT Library export into this repository.
+"""Safely organize the 2026-12-31 ChatGPT Library ZIP into this repository.
 
-The script preserves file bytes, records SHA-256 hashes, rejects unsafe ZIP paths,
-and never overwrites an existing destination.
+Preserves the bytes of every accepted file, records SHA-256 hashes, rejects unsafe
+ZIP paths and symlinks, and never overwrites an existing destination.
 """
 from __future__ import annotations
 
@@ -11,29 +11,21 @@ import csv
 import hashlib
 import json
 import re
-import shutil
 import stat
 import sys
 import zipfile
 from pathlib import Path, PurePosixPath
 
-
 MAX_REGULAR_GIT_FILE = 100 * 1024 * 1024
 ROOT_METADATA = {"EXPORT_INDEX_AR.md", "MANIFEST_SHA256.txt"}
-
-
-def sha256_file(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as stream:
-        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
-            digest.update(chunk)
-    return digest.hexdigest()
 
 
 def safe_parts(member_name: str) -> list[str]:
     normalized = member_name.replace("\\", "/")
     candidate = PurePosixPath(normalized)
-    if candidate.is_absolute() or any(part in {"", ".", ".."} for part in candidate.parts):
+    if candidate.is_absolute() or re.match(r"^[A-Za-z]:", normalized):
+        raise ValueError(f"Absolute ZIP path is not allowed: {member_name!r}")
+    if any(part in {"", ".", ".."} for part in candidate.parts):
         raise ValueError(f"Unsafe ZIP path: {member_name!r}")
     parts = list(candidate.parts)
     if parts and parts[0] == "Library_Root":
@@ -51,7 +43,7 @@ def classify_root_file(filename: str) -> str:
 
     if (
         "corp_engine" in name
-        or name.startswith(("wp1_", "wp2_", "wp3_", "wp4_", "wp5_", "wp6_", "wp7_", "wp8_"))
+        or name.startswith(tuple(f"wp{i}_" for i in range(1, 9)))
         or "memory_phase" in name
         or "memory_layer" in name
         or "memory_manager" in name
@@ -98,36 +90,34 @@ def classify_root_file(filename: str) -> str:
 
 
 def destination_for(parts: list[str]) -> Path:
-    # Export metadata lives at the ZIP root.
     if len(parts) == 1 and parts[0] in ROOT_METADATA:
         if parts[0] == "EXPORT_INDEX_AR.md":
             return Path("00-Metadata/EXPORT_INDEX_AR.md")
         return Path("00-Metadata/ORIGINAL_MANIFEST_SHA256.txt")
 
-    # Existing project folder context is stronger than filename heuristics.
-    if parts[0] == "Carnivores_Remake":
+    if parts[0] == "Carnivores_Remake" and len(parts) > 1:
         return Path("03-Carnivores/Remake").joinpath(*parts[1:])
-    if parts[0] == "Carnivores Ice Age Research":
+
+    if parts[0] == "Carnivores Ice Age Research" and len(parts) > 1:
         return Path("03-Carnivores/Ice-Age-Research").joinpath(*parts[1:])
 
     if len(parts) == 1:
         return Path(classify_root_file(parts[0])) / parts[0]
 
-    # Preserve any other pre-existing folder hierarchy under an explicit review area.
     return Path("90-Needs-Classification/Original-Folders").joinpath(*parts)
 
 
-def unique_path(root: Path, relative: Path) -> Path:
-    candidate = root / relative
+def unique_destination(repo: Path, relative: Path) -> Path:
+    candidate = repo / relative
     if not candidate.exists():
         return candidate
 
-    parent = candidate.parent
     suffix = candidate.suffix
     stem = candidate.name[:-len(suffix)] if suffix else candidate.name
     number = 2
     while True:
-        alternate = parent / f"{stem}__duplicate_{number}{suffix}"
+        name = f"{stem}__duplicate_{number}{suffix}"
+        alternate = candidate.with_name(name)
         if not alternate.exists():
             return alternate
         number += 1
@@ -136,11 +126,12 @@ def unique_path(root: Path, relative: Path) -> Path:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--archive", required=True, type=Path, help="Downloaded ChatGPT Library ZIP")
-    parser.add_argument("--repo", default=Path("."), type=Path, help="Local repository directory")
+    parser.add_argument("--repo", default=Path("."), type=Path, help="Local Git repository directory")
     args = parser.parse_args()
 
     archive = args.archive.expanduser().resolve()
     repo = args.repo.expanduser().resolve()
+
     if not archive.is_file():
         parser.error(f"Archive not found: {archive}")
     if not repo.is_dir() or not (repo / ".git").exists():
@@ -150,41 +141,39 @@ def main() -> int:
     metadata_dir.mkdir(parents=True, exist_ok=True)
 
     records: list[dict[str, object]] = []
-    duplicate_count = 0
     skipped: list[dict[str, str]] = []
+    duplicate_count = 0
     total_bytes = 0
 
     with zipfile.ZipFile(archive, "r") as package:
-        bad_member = package.testzip()
-        if bad_member is not None:
-            raise RuntimeError(f"ZIP CRC check failed for member: {bad_member}")
-
         members = sorted(
-            (info for info in package.infolist() if not info.is_dir()),
-            key=lambda info: info.filename.casefold(),
+            (item for item in package.infolist() if not item.is_dir()),
+            key=lambda item: item.filename.casefold(),
         )
 
         for info in members:
             try:
                 parts = safe_parts(info.filename)
-            except ValueError as exc:
-                skipped.append({"archive_path": info.filename, "reason": str(exc)})
+            except ValueError as error:
+                skipped.append({"archive_path": info.filename, "reason": str(error)})
                 continue
 
-            # Reject Unix symbolic links. All accepted payload is copied as regular bytes.
             unix_mode = (info.external_attr >> 16) & 0xFFFF
             if stat.S_ISLNK(unix_mode):
-                skipped.append({"archive_path": info.filename, "reason": "symbolic link entry"})
+                skipped.append({
+                    "archive_path": info.filename,
+                    "reason": "symbolic-link entry is not imported",
+                })
                 continue
 
             if info.file_size > MAX_REGULAR_GIT_FILE:
                 raise RuntimeError(
                     f"{info.filename} is {info.file_size} bytes (>100 MiB). "
-                    "Stop and configure Git LFS before importing."
+                    "Configure Git LFS or move it to a release asset before importing."
                 )
 
             relative = destination_for(parts)
-            destination = unique_path(repo, relative)
+            destination = unique_destination(repo, relative)
             if destination != repo / relative:
                 duplicate_count += 1
 
@@ -192,6 +181,7 @@ def main() -> int:
             digest = hashlib.sha256()
             written = 0
 
+            # ZipExtFile validates CRC when the member is read to EOF.
             with package.open(info, "r") as source, destination.open("xb") as target:
                 while True:
                     chunk = source.read(1024 * 1024)
@@ -206,15 +196,14 @@ def main() -> int:
                     f"Size mismatch for {info.filename}: expected {info.file_size}, wrote {written}"
                 )
 
-            checksum = digest.hexdigest()
-            total_bytes += written
             records.append({
                 "archive_path": info.filename,
                 "repository_path": destination.relative_to(repo).as_posix(),
                 "size_bytes": written,
-                "sha256": checksum,
                 "extension": destination.suffix.lower(),
+                "sha256": digest.hexdigest(),
             })
+            total_bytes += written
 
     catalog_path = metadata_dir / "FILE_CATALOG.csv"
     with catalog_path.open("w", newline="", encoding="utf-8") as stream:
@@ -227,8 +216,8 @@ def main() -> int:
 
     manifest_path = metadata_dir / "MANIFEST_SHA256.txt"
     with manifest_path.open("w", encoding="utf-8", newline="\n") as stream:
-        for record in sorted(records, key=lambda item: str(item["repository_path"]).casefold()):
-            stream.write(f'{record["sha256"]}  {record["repository_path"]}\n')
+        for item in sorted(records, key=lambda row: str(row["repository_path"]).casefold()):
+            stream.write(f'{item["sha256"]}  {item["repository_path"]}\n')
 
     report = {
         "archive": archive.name,
@@ -241,13 +230,14 @@ def main() -> int:
         "sha256_manifest": "00-Metadata/MANIFEST_SHA256.txt",
         "file_catalog": "00-Metadata/FILE_CATALOG.csv",
     }
+    report_path = metadata_dir / "ARCHIVE_IMPORT_REPORT.json"
+    report_path.write_text(
         json.dumps(report, ensure_ascii=False, indent=2) + "\n",
-        json.dumps(report, ensure_ascii=False, indent=2) + "\\n",
         encoding="utf-8",
     )
 
     print(json.dumps(report, ensure_ascii=False, indent=2))
-    print("\\nReview the generated catalog and 90-Needs-Classification/ before committing.")
+    print("\nReview the generated catalog and 90-Needs-Classification/ before committing.")
     return 0
 
 
