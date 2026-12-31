@@ -39,8 +39,7 @@ The organizer uses conservative filename rules. Existing folder context takes pr
 2. Corp_Engine, WP, memory-layer, or ABI material → `01-Corp_Engine/`
 3. AREA, map/resource, terrain, bridge, Blender, PRJ, or GRP material → `03-Carnivores/Map-Research/`
 4. Carnivores, Ice Age, AI19, executable, hunter/creature, or legacy-engine material → the relevant `03-Carnivores/` area
-5. Clearly identified unrelated project material → `04-Other-Projects/`
-6. Everything else → `90-Needs-Classification/`
+5. Everything else → `90-Needs-Classification/`. The `04-Other-Projects/` area is reserved for files that a later human review can confidently associate with a separate project; the current automatic pass does not guess at those assignments.
 
 The rules are intentionally conservative. Later review can move a file without changing its bytes; the original export manifest remains available for provenance.
 
